@@ -33,6 +33,7 @@ resource "leostream_pool_assignment" "poolassignment_1" {
   plan_protocol_id      = 2
   offer_quantity        = 1
   display_mode          = 0
+  power_on              = 1
   start_if_stopped      = 1
   on_assign_url         = "http://mycallback.com"
   on_assign_url_cb      = 1
@@ -74,6 +75,7 @@ resource "leostream_pool_assignment" "poolassignment_1" {
 - `plan_power_control_id` (Number) ID of power plan to assign
 - `plan_protocol_id` (Number) ID of protocol plan to assign
 - `plan_release_id` (Number) ID of release plan to assign
+- `power_on` (Number) Whether to power on a desktop when it is offered to a user (0 = disabled, 1 = enabled).
 - `start_if_stopped` (Number) A boolean field indicating whether to attempt to power on a machine if it's currently stopped/suspended.
 
 ### Read-Only
