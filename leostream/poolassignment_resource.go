@@ -193,6 +193,12 @@ func (r *poolAssignmentResource) Schema(_ context.Context, _ resource.SchemaRequ
 				Computed: true,
 				Default:  stringdefault.StaticString("0"),
 			},
+			"power_on": schema.Int64Attribute{
+				Description: "Whether to power on a desktop when it is offered to a user (0 = disabled, 1 = enabled).",
+				Optional:    true,
+				Computed:    true,
+				Default:     int64default.StaticInt64(0),
+			},
 			"start_if_stopped": schema.Int64Attribute{
 				Description: "A boolean field indicating whether to attempt to power on a machine if it's currently stopped/suspended.",
 				Optional:    true,
@@ -292,7 +298,7 @@ func (r *poolAssignmentResource) Read(ctx context.Context, req resource.ReadRequ
 	// // use common model for state
 	var newState poolAssignmentResourceModel
 	// use common Read function
-	newState.Read(ctx, *r.client, &resp.Diagnostics, "resource", state.Policy_id.String(), state.ID.ValueString())
+	newState.Read(ctx, r.client, &resp.Diagnostics, "resource", state.Policy_id.String(), state.ID.ValueString())
 	if diags.HasError() {
 		resp.Diagnostics.Append(diags...)
 		return

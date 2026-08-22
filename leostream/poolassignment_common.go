@@ -26,6 +26,7 @@ type poolAssignmentResourceModel struct {
 	Plan_release_id       types.Int64  `tfsdk:"plan_release_id"`
 	Offer_quantity        types.Int64  `tfsdk:"offer_quantity"`
 	Display_mode          types.String `tfsdk:"display_mode"`
+	Power_on              types.Int64  `tfsdk:"power_on"`
 	Start_if_stopped      types.Int64  `tfsdk:"start_if_stopped"`
 	On_assign_url         types.String `tfsdk:"on_assign_url"`
 	On_assign_url_cb      types.Int64  `tfsdk:"on_assign_url_cb"`
@@ -71,13 +72,13 @@ func (o offerFilterJsonModel) defaultObject() map[string]attr.Value {
 }
 
 // common `Read` function for both data source and resource
-func (o *poolAssignmentResourceModel) Read(ctx context.Context, client leostream.Client, diags *diag.Diagnostics, rtype string, policy_id string, id string) {
+func (o *poolAssignmentResourceModel) Read(ctx context.Context, client *leostream.Client, diags *diag.Diagnostics, rtype string, policy_id string, id string) {
 
 	tflog.Info(ctx, "Performing read nested")
 
 	//poolassignment CONFIG
 	//get refreshed poolassignment config value from Leostream API
-	poolassignmentConfig, err := client.GetPoolAssignment(policy_id, id)
+	poolassignmentConfig, err := getPoolAssignment(ctx, client, policy_id, id)
 
 	if err != nil {
 		diags.AddError(
@@ -98,6 +99,7 @@ func (o *poolAssignmentResourceModel) Read(ctx context.Context, client leostream
 	o.Plan_release_id = types.Int64Value(poolassignmentConfig.Plan_release_id)
 	o.Policy_id = types.Int64Value(poolassignmentConfig.Policy_id)
 	o.Pool_id = types.Int64Value(poolassignmentConfig.Pool_id)
+	o.Power_on = types.Int64Value(poolassignmentConfig.Power_on)
 	o.Start_if_stopped = types.Int64Value(poolassignmentConfig.Start_if_stopped)
 	o.On_assign_url = types.StringValue(poolassignmentConfig.On_assign_url)
 	o.On_assign_url_cb = types.Int64Value(poolassignmentConfig.On_assign_url_cb)
@@ -196,7 +198,7 @@ func (r *poolAssignmentResource) CreateNested(ctx context.Context, plan *poolAss
 	poolassignmentConfig.Offer_filter_json = &offerFilterJsonConfig
 
 	// Create new poolassignment
-	poolAssignmentsStored, err := r.client.CreatePoolAssignment(poolassignmentConfig, policy_id, nil)
+	poolAssignmentsStored, err := createPoolAssignment(ctx, r.client, poolassignmentConfig, plan.Power_on.ValueInt64(), policy_id)
 
 	if err != nil {
 		diags.AddError(
@@ -278,7 +280,7 @@ func (r *poolAssignmentResource) UpdateNested(ctx context.Context, plan *poolAss
 	poolassignmentConfig.Offer_filter_json = &offerFilterJsonConfig
 
 	// Update pool
-	PoolAssignmentsStored, err := r.client.UpdatePoolAssignment(plan.ID.ValueString(), poolassignmentConfig, policy_id, nil)
+	PoolAssignmentsStored, err := updatePoolAssignment(ctx, r.client, plan.ID.ValueString(), poolassignmentConfig, plan.Power_on.ValueInt64(), policy_id)
 
 	if err != nil {
 		diags.AddError(
