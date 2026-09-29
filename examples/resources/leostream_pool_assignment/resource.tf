@@ -18,6 +18,7 @@ resource "leostream_pool_assignment" "poolassignment_1" {
   plan_protocol_id      = 2
   offer_quantity        = 1
   display_mode          = 0
+  power_on              = 1
   start_if_stopped      = 1
   on_assign_url         = "http://mycallback.com"
   on_assign_url_cb      = 1
