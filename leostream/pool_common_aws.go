@@ -133,6 +133,7 @@ type awsCenterModel struct {
 	Aws_sub_net      types.String `tfsdk:"aws_sub_net"`
 	Aws_sec_group    types.String `tfsdk:"aws_sec_group"`
 	Aws_vpc_id       types.String `tfsdk:"aws_vpc_id"`
+	Provisioning_actions types.List `tfsdk:"provisioning_actions"`
 }
 
 // attrTypes - return attribute types for this model
@@ -148,6 +149,7 @@ func (o awsCenterModel) attrTypes() map[string]attr.Type {
 		"aws_sub_net":      types.StringType,
 		"aws_sec_group":    types.StringType,
 		"aws_vpc_id":       types.StringType,
+		"provisioning_actions": types.ListType{ElemType: types.ObjectType{AttrTypes: awsProvisioningActionModel{}.attrTypes()}},
 	}
 }
 
@@ -164,6 +166,23 @@ func (o awsCenterModel) defaultObject() map[string]attr.Value {
 		"aws_sub_net":      types.StringValue(""),
 		"aws_sec_group":    types.StringValue(""),
 		"aws_vpc_id":       types.StringValue(""),
+		"provisioning_actions": types.ListNull(types.ObjectType{AttrTypes: awsProvisioningActionModel{}.attrTypes()}),
+	}
+}
+
+// provisioningActionModel maps a single provisioning_actions entry
+type awsProvisioningActionModel struct {
+	Prov_action_action     types.String `tfsdk:"prov_action_action"`
+	Prov_action_wait_unit  types.String `tfsdk:"prov_action_wait_unit"`
+	Prov_action_wait_value types.Int64  `tfsdk:"prov_action_wait_value"`
+}
+
+// attrTypes - return attribute types for this model
+func (o awsProvisioningActionModel) attrTypes() map[string]attr.Type {
+	return map[string]attr.Type{
+		"prov_action_action":     types.StringType,
+		"prov_action_wait_unit":  types.StringType,
+		"prov_action_wait_value": types.Int64Type,
 	}
 }
 
@@ -333,6 +352,23 @@ func (o *awsPoolResourceModel) Read(ctx context.Context, client leostream.Client
 		stateCenter.Aws_sub_net = types.StringValue(poolConfig.Provision.Center.Aws_sub_net)
 		stateCenter.Aws_sec_group = types.StringValue(poolConfig.Provision.Center.Aws_sec_group)
 		stateCenter.Aws_vpc_id = types.StringValue(poolConfig.Provision.Center.Aws_vpc_id)
+
+		// Reconcile provisioning_actions from what the broker actually stored,
+		// so actions silently dropped server-side (e.g. an invalid wait value)
+		// surface as drift instead of being masked by prior state.
+		var stateProvisioningActions []awsProvisioningActionModel
+		for _, action := range poolConfig.Provision.Center.Provisioning_actions {
+			var stateAction awsProvisioningActionModel
+			stateAction.Prov_action_action = types.StringValue(action.Prov_action_action)
+			stateAction.Prov_action_wait_unit = types.StringValue(action.Prov_action_wait_unit)
+			stateAction.Prov_action_wait_value = types.Int64Value(action.Prov_action_wait_value)
+			stateProvisioningActions = append(stateProvisioningActions, stateAction)
+		}
+		if stateProvisioningActions == nil {
+			stateCenter.Provisioning_actions = types.ListNull(types.ObjectType{AttrTypes: awsProvisioningActionModel{}.attrTypes()})
+		} else {
+			stateCenter.Provisioning_actions, *diags = types.ListValueFrom(ctx, types.ObjectType{AttrTypes: awsProvisioningActionModel{}.attrTypes()}, stateProvisioningActions)
+		}
 
 		// Add center to provision model
 		stateProvision.Center, _ = types.ObjectValueFrom(ctx, awsCenterModel{}.attrTypes(), &stateCenter)
@@ -519,6 +555,24 @@ func (r *awsPoolResource) CreateNested(ctx context.Context, plan *awsPoolResourc
 	centerConfig.Aws_sec_group = planCenter.Aws_sec_group.ValueString()
 	centerConfig.Aws_vpc_id = planCenter.Aws_vpc_id.ValueString()
 
+	if !planCenter.Provisioning_actions.IsNull() && !planCenter.Provisioning_actions.IsUnknown() {
+		var planProvisioningActions []awsProvisioningActionModel
+		*diags = planCenter.Provisioning_actions.ElementsAs(ctx, &planProvisioningActions, false)
+		if diags.HasError() {
+			return nil
+		}
+
+		var provisioningActionsConfig []leostream.ProvisioningActions
+		for _, action := range planProvisioningActions {
+			var actionConfig leostream.ProvisioningActions
+			actionConfig.Prov_action_action = action.Prov_action_action.ValueString()
+			actionConfig.Prov_action_wait_unit = action.Prov_action_wait_unit.ValueString()
+			actionConfig.Prov_action_wait_value = action.Prov_action_wait_value.ValueInt64()
+			provisioningActionsConfig = append(provisioningActionsConfig, actionConfig)
+		}
+		centerConfig.Provisioning_actions = provisioningActionsConfig
+	}
+
 	provisionConfig.Center = &centerConfig
 
 	poolConfig.Provision = &provisionConfig
@@ -701,6 +755,24 @@ func (r *awsPoolResource) UpdateNested(ctx context.Context, plan *awsPoolResourc
 	centerConfig.Aws_sub_net = planCenter.Aws_sub_net.ValueString()
 	centerConfig.Aws_sec_group = planCenter.Aws_sec_group.ValueString()
 	centerConfig.Aws_vpc_id = planCenter.Aws_vpc_id.ValueString()
+
+	if !planCenter.Provisioning_actions.IsNull() && !planCenter.Provisioning_actions.IsUnknown() {
+		var planProvisioningActions []awsProvisioningActionModel
+		*diags = planCenter.Provisioning_actions.ElementsAs(ctx, &planProvisioningActions, false)
+		if diags.HasError() {
+			return nil
+		}
+
+		var provisioningActionsConfig []leostream.ProvisioningActions
+		for _, action := range planProvisioningActions {
+			var actionConfig leostream.ProvisioningActions
+			actionConfig.Prov_action_action = action.Prov_action_action.ValueString()
+			actionConfig.Prov_action_wait_unit = action.Prov_action_wait_unit.ValueString()
+			actionConfig.Prov_action_wait_value = action.Prov_action_wait_value.ValueInt64()
+			provisioningActionsConfig = append(provisioningActionsConfig, actionConfig)
+		}
+		centerConfig.Provisioning_actions = provisioningActionsConfig
+	}
 
 	provisionConfig.Center = &centerConfig
 

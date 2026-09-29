@@ -12,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
@@ -64,6 +65,13 @@ func (r *poolAssignmentResource) Schema(_ context.Context, _ resource.SchemaRequ
 			"policy_id": schema.Int64Attribute{
 				Description: "Policy ID for which this assignment is valid",
 				Required:    true,
+				// The policy id is part of the pool-assignment URL path, so the
+				// API cannot move an assignment between policies: a PUT to the
+				// new policy's collection carries an id that belongs to the old
+				// one. Force a destroy/create instead of an in-place update.
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.RequiresReplace(),
+				},
 			},
 			"offer_filter": schema.StringAttribute{
 				Description: `The method used to decide whether desktops from this pool will be included in the offer.
@@ -199,6 +207,17 @@ func (r *poolAssignmentResource) Schema(_ context.Context, _ resource.SchemaRequ
 				Computed:    true,
 				Default:     int64default.StaticInt64(1),
 			},
+			"power_on": schema.Int64Attribute{
+				// Broker UI: "Power on stopped or suspended desktops". Without
+				// it the broker never wakes a stopped desktop, so a pool of
+				// powered-off desktops reports "No resources are available".
+				// The API defaults this to 0, so leaving it unmanaged means any
+				// destroy/create of the assignment silently drops it.
+				Description: "A boolean field indicating whether the broker sends a power on command to any desktop in this pool whose power state is stopped.",
+				Optional:    true,
+				Computed:    true,
+				Default:     int64default.StaticInt64(0),
+			},
 			"on_assign_url": schema.StringAttribute{
 				Description: "URL to launch when a desktop is assigned to a user.",
 				Optional:    true,
@@ -259,14 +278,21 @@ func (r *poolAssignmentResource) Create(ctx context.Context, req resource.Create
 	var state poolAssignmentResourceModel
 
 	CrStored := r.CreateNested(ctx, &plan, &state, &resp.Diagnostics, plan.Policy_id.String())
-	if diags.HasError() {
-		resp.Diagnostics.Append(diags...)
+	// CreateNested reports failures on resp.Diagnostics and returns nil. Checking
+	// the outer `diags` here instead let a failed create fall through to the
+	// dereference below, turning the API's error message into a plugin crash.
+	if resp.Diagnostics.HasError() || CrStored == nil {
 		return
 	}
 
 	// Map response body to schema and populate Computed attribute values
 	// convert int64 to string
 	plan.ID = types.StringValue(strconv.FormatInt(CrStored.Stored_data.ID, 10))
+
+	plan.resolveUnknownOfferFilters(ctx, *r.client, &resp.Diagnostics, plan.Policy_id.String())
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	// set state to fully populated data
 	diags = resp.State.Set(ctx, plan)
@@ -293,8 +319,7 @@ func (r *poolAssignmentResource) Read(ctx context.Context, req resource.ReadRequ
 	var newState poolAssignmentResourceModel
 	// use common Read function
 	newState.Read(ctx, *r.client, &resp.Diagnostics, "resource", state.Policy_id.String(), state.ID.ValueString())
-	if diags.HasError() {
-		resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
 		return
 	}
 
@@ -330,8 +355,12 @@ func (r *poolAssignmentResource) Update(ctx context.Context, req resource.Update
 	}
 
 	_ = r.UpdateNested(ctx, &plan, &state, &resp.Diagnostics, state.Policy_id.String())
-	if diags.HasError() {
-		resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	plan.resolveUnknownOfferFilters(ctx, *r.client, &resp.Diagnostics, state.Policy_id.String())
+	if resp.Diagnostics.HasError() {
 		return
 	}
 

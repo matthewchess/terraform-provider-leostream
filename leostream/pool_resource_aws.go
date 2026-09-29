@@ -412,6 +412,36 @@ func (r *awsPoolResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 								Computed:    true,
 								Default:     stringdefault.StaticString(""),
 							},
+							"provisioning_actions": schema.ListNestedAttribute{
+								Description: "Actions to execute after provisioning completes. The final action in the list must be 'set_available' or 'set_unavailable'.",
+								Optional:    true,
+								Computed:    true,
+								Default: listdefault.StaticValue(types.ListNull(
+									types.ObjectType{AttrTypes: awsProvisioningActionModel{}.attrTypes()}),
+								),
+								NestedObject: schema.NestedAttributeObject{
+									Attributes: map[string]schema.Attribute{
+										"prov_action_action": schema.StringAttribute{
+											Description: `An action to be executed:
+											join_domain - Join Domain;
+											poweroff - Power off;
+											start - Power on;
+											set_available - Mark desktop as Available for assignment. This (or set_unavailable) action is required and must be the final action;
+											set_unavailable - Mark desktop as Unavailable for assignment. This (or set_available) action is required and must be the final action.
+											`,
+											Required: true,
+										},
+										"prov_action_wait_unit": schema.StringAttribute{
+											Description: "Wait unit in 'seconds', 'minutes' or 'hours'.",
+											Required:    true,
+										},
+										"prov_action_wait_value": schema.Int64Attribute{
+											Description: "Wait value. Broker-side valid values are 0-10, 15, 20, 25, 30, 35, 40, 45, 50, 55 (9 max for 'hours').",
+											Required:    true,
+										},
+									},
+								},
+							},
 						},
 					},
 				},

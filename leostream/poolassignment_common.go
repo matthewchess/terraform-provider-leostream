@@ -27,6 +27,7 @@ type poolAssignmentResourceModel struct {
 	Offer_quantity        types.Int64  `tfsdk:"offer_quantity"`
 	Display_mode          types.String `tfsdk:"display_mode"`
 	Start_if_stopped      types.Int64  `tfsdk:"start_if_stopped"`
+	Power_on              types.Int64  `tfsdk:"power_on"`
 	On_assign_url         types.String `tfsdk:"on_assign_url"`
 	On_assign_url_cb      types.Int64  `tfsdk:"on_assign_url_cb"`
 	On_assign_url_timeout types.Int64  `tfsdk:"on_assign_url_timeout"`
@@ -99,6 +100,7 @@ func (o *poolAssignmentResourceModel) Read(ctx context.Context, client leostream
 	o.Policy_id = types.Int64Value(poolassignmentConfig.Policy_id)
 	o.Pool_id = types.Int64Value(poolassignmentConfig.Pool_id)
 	o.Start_if_stopped = types.Int64Value(poolassignmentConfig.Start_if_stopped)
+	o.Power_on = types.Int64Value(poolassignmentConfig.Power_on)
 	o.On_assign_url = types.StringValue(poolassignmentConfig.On_assign_url)
 	o.On_assign_url_cb = types.Int64Value(poolassignmentConfig.On_assign_url_cb)
 	o.On_assign_url_timeout = types.Int64Value(poolassignmentConfig.On_assign_url_timeout)
@@ -150,6 +152,7 @@ func (r *poolAssignmentResource) CreateNested(ctx context.Context, plan *poolAss
 	poolassignmentConfig.Offer_quantity = plan.Offer_quantity.ValueInt64()
 	poolassignmentConfig.Display_mode = plan.Display_mode.ValueString()
 	poolassignmentConfig.Start_if_stopped = plan.Start_if_stopped.ValueInt64()
+	poolassignmentConfig.Power_on = plan.Power_on.ValueInt64()
 	poolassignmentConfig.On_assign_url = plan.On_assign_url.ValueString()
 	poolassignmentConfig.On_assign_url_cb = plan.On_assign_url_cb.ValueInt64()
 	poolassignmentConfig.On_assign_url_timeout = plan.On_assign_url_timeout.ValueInt64()
@@ -167,7 +170,9 @@ func (r *poolAssignmentResource) CreateNested(ctx context.Context, plan *poolAss
 	// Instantiate empty object for storing plan data for the attributes object in the pool definition object in the pool config
 	var planFilters []filterModel
 
-	if !planOfferFilterJson.Filters.IsNull() {
+	// Unknown (e.g. under ignore_changes, where the read-side empty list plans as
+	// "known after apply") means no filters: ElementsAs cannot decode unknowns.
+	if !planOfferFilterJson.Filters.IsNull() && !planOfferFilterJson.Filters.IsUnknown() {
 
 		*diags = planOfferFilterJson.Filters.ElementsAs(ctx, &planFilters, false)
 		if diags.HasError() {
@@ -232,6 +237,7 @@ func (r *poolAssignmentResource) UpdateNested(ctx context.Context, plan *poolAss
 	poolassignmentConfig.Offer_quantity = plan.Offer_quantity.ValueInt64()
 	poolassignmentConfig.Display_mode = plan.Display_mode.ValueString()
 	poolassignmentConfig.Start_if_stopped = plan.Start_if_stopped.ValueInt64()
+	poolassignmentConfig.Power_on = plan.Power_on.ValueInt64()
 	poolassignmentConfig.On_assign_url = plan.On_assign_url.ValueString()
 	poolassignmentConfig.On_assign_url_cb = plan.On_assign_url_cb.ValueInt64()
 	poolassignmentConfig.On_assign_url_timeout = plan.On_assign_url_timeout.ValueInt64()
@@ -249,7 +255,9 @@ func (r *poolAssignmentResource) UpdateNested(ctx context.Context, plan *poolAss
 	var planFilters []filterModel
 
 	// Populate poolassignment_definition json filter field in empty object from plan (but only if it exists)
-	if !planOfferFilterJson.Filters.IsNull() {
+	// Unknown (e.g. under ignore_changes, where the read-side empty list plans as
+	// "known after apply") means no filters: ElementsAs cannot decode unknowns.
+	if !planOfferFilterJson.Filters.IsNull() && !planOfferFilterJson.Filters.IsUnknown() {
 
 		*diags = planOfferFilterJson.Filters.ElementsAs(ctx, &planFilters, false)
 		if diags.HasError() {
@@ -290,4 +298,35 @@ func (r *poolAssignmentResource) UpdateNested(ctx context.Context, plan *poolAss
 		return PoolAssignmentsStored
 	}
 
+}
+
+// resolveUnknownOfferFilters swaps an unknown offer_filter_json.filters in the
+// planned model for the broker's stored value. Under ignore_changes the list
+// plans as "known after apply", and Create/Update save the plan to state, so
+// without this Terraform rejects the apply result for holding an unknown.
+func (o *poolAssignmentResourceModel) resolveUnknownOfferFilters(ctx context.Context, client leostream.Client, diags *diag.Diagnostics, policy_id string) {
+	if o.Offer_filter_json.IsNull() || o.Offer_filter_json.IsUnknown() {
+		return
+	}
+	var planned offerFilterJsonModel
+	diags.Append(o.Offer_filter_json.As(ctx, &planned, basetypes.ObjectAsOptions{})...)
+	if diags.HasError() || !planned.Filters.IsUnknown() {
+		return
+	}
+
+	var stored poolAssignmentResourceModel
+	stored.Read(ctx, client, diags, "resource", policy_id, o.ID.ValueString())
+	if diags.HasError() {
+		return
+	}
+	var storedFilter offerFilterJsonModel
+	diags.Append(stored.Offer_filter_json.As(ctx, &storedFilter, basetypes.ObjectAsOptions{})...)
+	if diags.HasError() {
+		return
+	}
+
+	planned.Filters = storedFilter.Filters
+	var d diag.Diagnostics
+	o.Offer_filter_json, d = types.ObjectValueFrom(ctx, offerFilterJsonModel{}.attrTypes(), &planned)
+	diags.Append(d...)
 }

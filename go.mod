@@ -12,6 +12,11 @@ require (
 	gitlab.com/hocmodo/leostream-client-go v0.1.8
 )
 
+// Prov_action_wait_value is declared with `omitempty`, which drops the
+// (valid, required) zero wait value from provisioning_actions requests.
+// See internal/leostream-client-go-patched/models.go.
+replace gitlab.com/hocmodo/leostream-client-go => ./internal/leostream-client-go-patched
+
 require (
 	github.com/ProtonMail/go-crypto v1.1.0-alpha.2 // indirect
 	github.com/agext/levenshtein v1.2.2 // indirect
